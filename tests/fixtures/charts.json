@@ -1,0 +1,7 @@
+{
+  "bar": {"title":{"text":"季度收入"},"xAxis":{"type":"category","data":["甲","乙","丙"]},"yAxis":{},"series":[{"type":"bar","data":[12,9,17]}]},
+  "line":{"xAxis":{"type":"category","data":["周一","周二","周三"]},"yAxis":{},"series":[{"type":"line","smooth":true,"data":[12,9,17]}]},
+  "pie":{"series":[{"type":"pie","data":[{"name":"北","value":2},{"name":"南","value":3}]}]},
+  "radar":{"radar":{"indicator":[{"name":"A","max":10},{"name":"B","max":10},{"name":"C","max":10}]},"series":[{"type":"radar","data":[{"value":[5,8,3]}]}]},
+  "scatter":{"xAxis":{},"yAxis":{},"series":[{"type":"scatter","data":[[3,4],[4,5],[5,2]]}]}
+}

@@ -1,0 +1,10 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.github.tengfei2233</groupId>
+  <artifactId>echarts-server-render-parent</artifactId>
+  <version>3.0.0</version>
+  <packaging>pom</packaging>
+  <!-- 隔离 Maven 清理目录，根目录 target 由 Cargo 管理。 -->
+  <build><directory>build/maven</directory></build>
+  <modules><module>sdk/java</module></modules>
+</project>

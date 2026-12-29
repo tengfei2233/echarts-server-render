@@ -1,0 +1,83 @@
+name: Verify embedded renderer
+on:
+  push:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      extended:
+        description: '执行额外的 30 分钟 RSS 压测'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  sdk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            java: '8'
+            rust: x86_64-unknown-linux-gnu
+          - os: windows-2022
+            java: '21'
+            rust: x86_64-pc-windows-gnu
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS: "-C link-arg=-static"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Select MinGW
+        if: runner.os == 'Windows'
+        run: echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+      - run: python scripts/release.py check
+      - name: Test native code
+        run: |
+          rustup target add ${{ matrix.rust }}
+          cargo fmt --all --check
+          cargo test --locked --release --target ${{ matrix.rust }}
+          python scripts/native.py
+      - name: Package and exercise SDKs
+        run: |
+          python -m pip install "setuptools>=77.0.3" wheel pytest pillow
+          python scripts/package.py
+          python -m pip install --no-index dist/*.whl
+          python -m pytest -q tests/integration
+          (cd sdk/go && go test -count=1 ./...)
+      - name: Linux concurrency, ABI and stress tests
+        if: runner.os == 'Linux'
+        run: |
+          (cd sdk/go && go test -race -count=1 ./...)
+          gcc -Inative/include tests/integration/test_abi.c -Lsdk/python/echarts_renderer -lesr -o target/test-abi
+          LD_LIBRARY_PATH=sdk/python/echarts_renderer target/test-abi
+          cargo run --locked --release --example bench
+          cargo run --locked --release --example bench -- --stress
+      - name: Native memory regression
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind
+          gcc -pthread -g -Inative/include tests/integration/test_memory.c -Lsdk/python/echarts_renderer -lesr -o target/test-memory
+          LD_LIBRARY_PATH=sdk/python/echarts_renderer valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect --error-exitcode=42 target/test-memory
+      - name: Extended RSS validation
+        if: runner.os == 'Linux' && inputs.extended
+        run: python benchmarks/soak.py --seconds 1800
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk-${{ runner.os }}
+          path: dist/

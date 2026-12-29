@@ -1,0 +1,13 @@
+# 跨平台验收按字节比较 POM、源码和许可证，保留仓库中的 LF。
+* text=auto eol=lf
+*.jpg binary
+*.a binary
+*.dll binary
+*.so binary
+# 原始第三方资源的摘要按原始字节校验。
+native/assets/** -text
+LICENSE -text whitespace=cr-at-eol
+sdk/go/licenses/** -text
+sdk/go/testdata/gradient.js -text whitespace=cr-at-eol
+tests/fixtures/gradient.js -text whitespace=cr-at-eol
+native/assets/LICENSE-quickjs -whitespace

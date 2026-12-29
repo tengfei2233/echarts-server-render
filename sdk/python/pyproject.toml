@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "echarts-server-render"
+description = "In-process ECharts rendering for Python"
+requires-python = ">=3.10"
+version = "3.0.0"
+
+license = "Apache-2.0"
+readme = "README.md"
+
+[project.urls]
+Homepage = "https://github.com/tengfei2233/echarts-server-render"
+Documentation = "https://github.com/tengfei2233/echarts-server-render/blob/main/docs/sdk/python.md"
+Issues = "https://github.com/tengfei2233/echarts-server-render/issues"
+
+[tool.setuptools]
+packages = ["echarts_renderer"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+echarts_renderer = ["*.so", "*.dll", "licenses/*"]

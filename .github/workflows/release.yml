@@ -1,0 +1,203 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '正式版本号，必须与 VERSION 一致，例如 3.0.0'
+        required: true
+        type: string
+      publish:
+        description: '勾选后向公网发布。默认只演练构建、签名和验收'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: esr-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate version and source
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+          PUBLIC: ${{ github.event.repository.visibility }}
+        run: |
+          python3 scripts/release.py check "$VERSION_INPUT"
+          if [[ "$PUBLISH" == true ]]; then
+            test "$GITHUB_REPOSITORY" = tengfei2233/echarts-server-render
+            test "$GITHUB_REF" = refs/heads/main
+            test "$PUBLIC" = public
+            python3 scripts/preflight.py
+          fi
+
+  tests:
+    needs: check
+    uses: ./.github/workflows/verify.yml
+
+  packages:
+    needs: check
+    uses: ./.github/workflows/packages.yml
+
+  smoke:
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: echarts-server-render
+          path: dist
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+      - run: python -m pip install pytest pillow
+      - run: python scripts/smoke.py
+      - if: runner.os == 'Linux'
+        run: python -m unittest discover -s tests/release -v
+
+  # 第一次写入公网发生在此作业，建议在 release 环境设置必需审核人。
+  tags:
+    needs: [tests, smoke]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: echarts-server-render
+          path: dist
+      - run: bash scripts/tag-release.sh
+
+  java:
+    needs: tags
+    runs-on: ubuntu-24.04
+    environment: central
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: echarts-server-render
+          path: dist
+      - id: stage
+        run: python3 scripts/preflight.py --stage java
+      - name: Sign and publish the tested files
+        if: steps.stage.outputs.needed == 'true'
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: python3 scripts/central.py --publish
+
+  python:
+    needs: tags
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: echarts-server-render
+          path: dist
+      - id: stage
+        run: python3 scripts/preflight.py --stage python
+      - if: steps.stage.outputs.needed == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: wheels/
+
+  # 三个渠道独立回读。只重跑失败作业不会重复发布其它渠道的文件。
+  public:
+    needs: [java, python]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [java, python, go]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: echarts-server-render
+          path: dist
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.sdk == 'java'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.sdk == 'go'
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Allow package indexes time to synchronize
+        env:
+          SDK: ${{ matrix.sdk }}
+        run: |
+          for delay in 0 30 60 120 240; do
+            sleep "$delay"
+            if python scripts/smoke.py --public --sdk "$SDK"; then exit 0; fi
+          done
+          exit 1
+
+  github:
+    needs: public
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: echarts-server-render
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release.py verify
+          tag="v$(cat VERSION)"
+          gh release create "$tag" dist/* --verify-tag --title "$tag" --notes-file CHANGELOG.md

@@ -1,0 +1,16 @@
+target/
+dist/
+build/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+*.so
+*.dll
+*.a
+.idea/
+.vscode/
+.DS_Store
+sdk/python/echarts_renderer/licenses/
+sdk/go/licenses/

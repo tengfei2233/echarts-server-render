@@ -1,0 +1,10 @@
+[package]
+name = "esr-jni"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+esr-core = { path = "../core" }
+jni = "0.21.1"

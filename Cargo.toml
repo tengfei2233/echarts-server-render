@@ -1,0 +1,17 @@
+[workspace]
+members = ["native/core","native/ffi","native/jni"]
+resolver = "2"
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[profile.release]
+strip = "debuginfo"
+panic = "unwind"
+
+# 锁定版 usvg 的文字长度排版路径在本机 Rust 1.95 常规优化下触发
+# Memcheck 条件值告警。仅该依赖采用尺寸优化，保留图形和编码器的原优化级别。
+[profile.release.package.usvg]
+opt-level = "s"
